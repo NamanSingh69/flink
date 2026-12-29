@@ -1,0 +1,68 @@
+name: scratch
+on:
+  push:
+    branches: ['flink-scratch-*']
+permissions:
+  contents: read
+env:
+  MVN: ./mvnw -B -ntp -Djdk17 -Pjava17-target
+  MAIN: flink-table/flink-table-common/src/main/java/org/apache/flink/table/utils/DateTimeUtils.java
+jobs:
+  common:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 5 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Build what the module needs
+        run: $MVN install -DskipTests -Dfast -Pskip-webui-build -T1C -pl flink-table/flink-table-common -am > out.txt 2>&1 || (tail -80 out.txt; exit 1)
+      - name: New test without the fix, must fail
+        run: |
+          git checkout HEAD~2 -- $MAIN
+          if $MVN -pl flink-table/flink-table-common -Dfast -Dtest=DateTimeUtilsTest test > red.txt 2>&1; then tail -40 red.txt; exit 1; fi
+          grep -E "Tests run|FAIL|ERROR.*(FLOOR|CEIL)|BUILD" red.txt | head -60
+          grep -q "Tests run: 24" red.txt
+          git checkout HEAD -- $MAIN
+      - name: Full tests of the module with the fix
+        run: |
+          $MVN -pl flink-table/flink-table-common -Dfast verify > green.txt 2>&1 || (grep -E "FAIL|ERROR" green.txt | head -60; tail -60 green.txt; exit 1)
+          grep -E "Tests run.*DateTimeUtilsTest|Tests run:.*[0-9]$|BUILD" green.txt | tail -8
+  planner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 5 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Build what the module needs
+        run: $MVN install -DskipTests -Dfast -Pskip-webui-build -T1C -pl flink-table/flink-table-planner -am > out.txt 2>&1 || (tail -80 out.txt; exit 1)
+      - name: SQL tests with the fix
+        run: |
+          $MVN -pl flink-table/flink-table-planner -Dfast -Dtest='TemporalTypesTest,TimeFunctionsITCase' -Dsurefire.failIfNoSpecifiedTests=false test > green.txt 2>&1 || (grep -E "FAIL|ERROR" green.txt | head -60; tail -60 green.txt; exit 1)
+          grep -E "Tests run|BUILD" green.txt | tail -8
+      - name: SQL test without the fix, must fail
+        run: |
+          git checkout HEAD~2 -- $MAIN
+          $MVN install -DskipTests -Dfast -pl flink-table/flink-table-common > out.txt 2>&1 || (tail -80 out.txt; exit 1)
+          if $MVN -pl flink-table/flink-table-planner -Dfast -Dtest='TemporalTypesTest' test > red.txt 2>&1; then tail -40 red.txt; exit 1; fi
+          grep -E "Tests run|FAIL|ERROR|expected|BUILD" red.txt | head -40
+          grep -q "testFloorAndCeilAcrossDaylightSavingTime" red.txt
+  style:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 5 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Style of the two modules
+        run: $MVN checkstyle:check spotless:check -fae -pl flink-table/flink-table-common,flink-table/flink-table-planner
+      - name: License headers
+        run: |
+          rm -f .github/workflows/scratch.yml
+          $MVN org.apache.rat:apache-rat-plugin:check -N
