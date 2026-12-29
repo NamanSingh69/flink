@@ -834,6 +834,16 @@ class TemporalTypesTest extends ExpressionTestBase {
   }
 
   @Test
+  def testFloorAndCeilAcrossDaylightSavingTime(): Unit = {
+    tableConfig.setLocalTimeZone(ZoneId.of("Europe/Berlin"))
+
+    testSqlApi(s"FLOOR(${timestampLtz("2021-03-28 10:00:00")} TO DAY)", "2021-03-28 00:00:00")
+    testSqlApi(s"FLOOR(${timestampLtz("2021-07-15 10:00:00")} TO YEAR)", "2021-01-01 00:00:00")
+    testSqlApi(s"CEIL(${timestampLtz("2021-10-31 01:00:00")} TO DAY)", "2021-11-01 00:00:00")
+    testSqlApi(s"CEIL(${timestampLtz("2021-07-15 10:00:00")} TO YEAR)", "2022-01-01 00:00:00")
+  }
+
+  @Test
   def testHourUnitRangoonTimeZone(): Unit = {
     // Asia/Rangoon UTC Offset 6.5
     tableConfig.setLocalTimeZone(ZoneId.of("Asia/Rangoon"))

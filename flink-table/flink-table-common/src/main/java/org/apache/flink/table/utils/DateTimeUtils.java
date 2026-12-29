@@ -1372,7 +1372,7 @@ public class DateTimeUtils {
             case HOUR:
                 return floor(utcTs, MILLIS_PER_HOUR) - offset;
             case DAY:
-                return floor(utcTs, MILLIS_PER_DAY) - offset;
+                return startOfDay(floor(utcTs, MILLIS_PER_DAY) / MILLIS_PER_DAY, tz);
             case MILLENNIUM:
             case CENTURY:
             case DECADE:
@@ -1381,7 +1381,7 @@ public class DateTimeUtils {
             case QUARTER:
             case WEEK:
                 int days = (int) (utcTs / MILLIS_PER_DAY + EPOCH_JULIAN);
-                return julianDateFloor(range, days, true) * MILLIS_PER_DAY - offset;
+                return startOfDay(julianDateFloor(range, days, true), tz);
             default:
                 // for MINUTE and SECONDS etc...,
                 // it is more effective to use arithmetic Method
@@ -1408,7 +1408,7 @@ public class DateTimeUtils {
             case HOUR:
                 return ceil(utcTs, MILLIS_PER_HOUR) - offset;
             case DAY:
-                return ceil(utcTs, MILLIS_PER_DAY) - offset;
+                return nextStartOfDay(ceil(utcTs, MILLIS_PER_DAY) / MILLIS_PER_DAY, offset, tz);
             case MILLENNIUM:
             case CENTURY:
             case DECADE:
@@ -1417,12 +1417,29 @@ public class DateTimeUtils {
             case QUARTER:
             case WEEK:
                 int days = (int) (utcTs / MILLIS_PER_DAY + EPOCH_JULIAN);
-                return julianDateFloor(range, days, false) * MILLIS_PER_DAY - offset;
+                return nextStartOfDay(julianDateFloor(range, days, false), offset, tz);
             default:
                 // for MINUTE and SECONDS etc...,
                 // it is more effective to use arithmetic Method
                 throw new AssertionError(range);
         }
+    }
+
+    /** The epoch milliseconds at which a day starts in the time zone. */
+    private static long startOfDay(long epochDay, TimeZone tz) {
+        return LocalDate.ofEpochDay(epochDay)
+                .atStartOfDay(tz.toZoneId())
+                .toInstant()
+                .toEpochMilli();
+    }
+
+    /**
+     * Like {@link #startOfDay}, but if midnight occurs twice, it is the one with the given offset,
+     * so that it is not before a timestamp with that offset.
+     */
+    private static long nextStartOfDay(long epochDay, long offset, TimeZone tz) {
+        final long midnight = epochDay * MILLIS_PER_DAY - offset;
+        return tz.getOffset(midnight) == offset ? midnight : startOfDay(epochDay, tz);
     }
 
     private static long floor(long a, long b) {
